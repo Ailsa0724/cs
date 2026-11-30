@@ -6,14 +6,14 @@
   const resultScreen = document.getElementById("result-screen");
   const errorScreen = document.getElementById("error-screen");
 
-  window.showLoadError = function () {
+  window.showLoadError = function (message) {
     loading.hidden = true;
     errorScreen.hidden = false;
-    document.getElementById("error-message").textContent = "無法連線載入 3D 引擎，請檢查網路連線。";
+    document.getElementById("error-message").textContent = message || "無法連線載入 3D 引擎，請檢查網路連線。";
   };
 
-  if (!window.THREE) {
-    window.showLoadError();
+  if (!window.THREE || !window.THREE.GLTFLoader) {
+    window.showLoadError("無法載入 Three.js 或 GLTFLoader，請檢查網路連線後重新整理。");
     return;
   }
 
@@ -53,7 +53,7 @@
 
   const camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.1, 100);
   camera.rotation.order = "YXZ";
-  camera.position.set(0, 1.65, 15);
+  camera.position.set(0, 1.65, 9.5);
   scene.add(camera);
 
   const clock = new THREE.Clock();
@@ -86,84 +86,95 @@
   let damageTimer = 0;
   let elapsed = 0;
 
-  const floorMaterial = new THREE.MeshStandardMaterial({ color: 0x26343e, roughness: 0.86 });
-  const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x34434c, roughness: 0.8 });
-  const trimMaterial = new THREE.MeshStandardMaterial({ color: 0x66cfc7, roughness: 0.55, metalness: 0.35 });
-  const darkMaterial = new THREE.MeshStandardMaterial({ color: 0x18242e, roughness: 0.75, metalness: 0.2 });
-
-  function addBox(x, y, z, width, height, depth, material, blocksMovement) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = blocksMovement && !isTouch;
-    mesh.receiveShadow = true;
-    scene.add(mesh);
+  function addAsset(assets, name, x, z, rotation = 0, blocksMovement = true, scale = 1.5) {
+    const object = name === "character-employee" ? assets[name] : assets[name].clone(true);
+    object.position.set(x, 0, z);
+    object.rotation.y = rotation;
+    object.scale.setScalar(scale);
+    scene.add(object);
+    object.traverse((child) => {
+      if (!child.isMesh) return;
+      child.castShadow = !isTouch;
+      child.receiveShadow = true;
+      if (blocksMovement) solidMeshes.push(child);
+    });
     if (blocksMovement) {
-      solidMeshes.push(mesh);
-      coverAreas.push({ x, z, halfWidth: width / 2, halfDepth: depth / 2 });
+      object.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(object);
+      coverAreas.push({
+        x: (bounds.min.x + bounds.max.x) / 2,
+        z: (bounds.min.z + bounds.max.z) / 2,
+        halfWidth: (bounds.max.x - bounds.min.x) / 2,
+        halfDepth: (bounds.max.z - bounds.min.z) / 2
+      });
     }
-    return mesh;
+    return object;
   }
 
-  function createArena() {
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), floorMaterial);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -0.06;
-    floor.receiveShadow = true;
-    scene.add(floor);
-
-    const grid = new THREE.GridHelper(42, 42, 0x52636c, 0x3a4850);
-    grid.position.y = -0.045;
-    grid.material.transparent = true;
-    grid.material.opacity = 0.28;
-    scene.add(grid);
-
-    addBox(0, 2, -21, 44, 4, 1, wallMaterial, true);
-    addBox(0, 2, 21, 44, 4, 1, wallMaterial, true);
-    addBox(-21, 2, 0, 1, 4, 44, wallMaterial, true);
-    addBox(21, 2, 0, 1, 4, 44, wallMaterial, true);
-
-    for (let i = -1; i <= 1; i += 1) {
-      addBox(i * 6, 0.08, -20.46, 3.1, 0.16, 0.08, trimMaterial, false);
-      addBox(i * 6, 0.08, 20.46, 3.1, 0.16, 0.08, trimMaterial, false);
-      addBox(-20.46, 0.08, i * 6, 0.08, 0.16, 3.1, trimMaterial, false);
-      addBox(20.46, 0.08, i * 6, 0.08, 0.16, 3.1, trimMaterial, false);
+  function createShop(assets) {
+    const floorTile = assets.floor.getObjectByProperty("isMesh", true);
+    const floorTiles = new THREE.InstancedMesh(floorTile.geometry, floorTile.material, 24 * 24);
+    const tileTransform = new THREE.Object3D();
+    let tileIndex = 0;
+    for (let x = -11.5; x <= 11.5; x += 1) {
+      for (let z = -11.5; z <= 11.5; z += 1) {
+        tileTransform.position.set(x, -0.01, z);
+        tileTransform.updateMatrix();
+        floorTiles.setMatrixAt(tileIndex, tileTransform.matrix);
+        tileIndex += 1;
+      }
     }
+    floorTiles.receiveShadow = true;
+    floorTiles.frustumCulled = false;
+    floorTiles.instanceMatrix.needsUpdate = true;
+    scene.add(floorTiles);
 
-    addBox(-6, 1.1, -3, 3.2, 2.2, 3.2, wallMaterial, true);
-    addBox(-6, 2.25, -3, 3.3, 0.12, 3.3, trimMaterial, false);
-    addBox(6, 1.1, 3, 3.2, 2.2, 3.2, wallMaterial, true);
-    addBox(6, 2.25, 3, 3.3, 0.12, 3.3, trimMaterial, false);
-
-    addBox(0, 0.8, 0, 5.2, 1.6, 1.1, darkMaterial, true);
-    addBox(0, 1.63, 0, 5.35, 0.12, 1.25, trimMaterial, false);
-    addBox(-12, 0.7, 7, 3.2, 1.4, 1.1, wallMaterial, true);
-    addBox(12, 0.7, -7, 3.2, 1.4, 1.1, wallMaterial, true);
-    addBox(-13, 0.55, -10, 1.3, 1.1, 1.3, darkMaterial, true);
-    addBox(13, 0.55, 10, 1.3, 1.1, 1.3, darkMaterial, true);
-
-    for (let x = -18; x <= 18; x += 6) {
-      for (let z = -18; z <= 18; z += 6) {
-        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.025, 0.13), trimMaterial);
-        pad.position.set(x, 0.01, z);
-        scene.add(pad);
+    for (let level = 0; level < 2; level += 1) {
+      for (let step = -12; step <= 11; step += 1) {
+        const offset = step + 0.5;
+        const walls = [
+          addAsset(assets, "wall", offset, -11.7, 0, true, 1),
+          addAsset(assets, "wall", offset, 11.7, 0, true, 1),
+          addAsset(assets, "wall", -11.7, offset, Math.PI / 2, true, 1),
+          addAsset(assets, "wall", 11.7, offset, Math.PI / 2, true, 1)
+        ];
+        walls.forEach((wall) => { wall.position.y = level; });
       }
     }
 
+    addAsset(assets, "freezers-standing", -10.35, -7.5, Math.PI / 2);
+    addAsset(assets, "freezers-standing", -10.35, -5.5, Math.PI / 2);
+    addAsset(assets, "display-bread", -7, -2);
+    addAsset(assets, "display-fruit", -4, -2, Math.PI / 2);
+    addAsset(assets, "display-cans", 4, -2);
+    addAsset(assets, "display-flowers", 7, -2);
+    addAsset(assets, "shelf-boxes", -7, 1.5);
+    addAsset(assets, "display-small", -4, 1.5);
+    addAsset(assets, "display-cans", 4, 1.5);
+    addAsset(assets, "shelf-boxes", 7, 1.5);
+    addAsset(assets, "shelf-end", -7, 0, 0, true, 1.7);
+    addAsset(assets, "shelf-end", 0, 0, 0, true, 1.7);
+    addAsset(assets, "shelf-end", 7, 0, 0, true, 1.7);
+    addAsset(assets, "bottle-return", -9, 8);
+    addAsset(assets, "cash-register", 8.5, 8);
+    addAsset(assets, "character-employee", 9.8, 6.8, Math.PI);
+    addAsset(assets, "shopping-cart", -6.5, 8, Math.PI / 2);
+
     const hemi = new THREE.HemisphereLight(0xa6c9d3, 0x24303a, 0.8);
     scene.add(hemi);
-    const keyLight = new THREE.DirectionalLight(0xffe6c6, 1.2);
-    keyLight.position.set(-7, 17, 7);
+    const keyLight = new THREE.DirectionalLight(0xffe6c6, 1.6);
+    keyLight.position.set(-7, 14, 7);
     keyLight.castShadow = !isTouch;
     keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.left = -24;
-    keyLight.shadow.camera.right = 24;
-    keyLight.shadow.camera.top = 24;
-    keyLight.shadow.camera.bottom = -24;
+    keyLight.shadow.camera.left = -14;
+    keyLight.shadow.camera.right = 14;
+    keyLight.shadow.camera.top = 14;
+    keyLight.shadow.camera.bottom = -14;
     keyLight.shadow.bias = -0.001;
     scene.add(keyLight);
 
-    const fillLight = new THREE.PointLight(0x5caea8, 0.55, 34);
-    fillLight.position.set(0, 8, 0);
+    const fillLight = new THREE.PointLight(0x5caea8, 0.7, 30);
+    fillLight.position.set(0, 6, 0);
     scene.add(fillLight);
   }
 
@@ -172,9 +183,24 @@
     group.position.set(x, 0, z);
     group.userData.botRoot = true;
 
-    const armor = new THREE.MeshStandardMaterial({ color: index % 2 ? 0xb65343 : 0xc36a4e, roughness: 0.55, metalness: 0.25 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x202c33, roughness: 0.62, metalness: 0.35 });
-    const eye = new THREE.MeshStandardMaterial({ color: 0xffc56c, emissive: 0x703919, emissiveIntensity: 1.5 });
+    const armor = new THREE.MeshStandardMaterial({
+      color: index % 2 ? 0x385b83 : 0x28736f,
+      roughness: 0.38,
+      metalness: 0.42
+    });
+    const accent = new THREE.MeshStandardMaterial({
+      color: index % 2 ? 0xf0a33b : 0x42cdbd,
+      roughness: 0.34,
+      metalness: 0.28
+    });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x202c38, roughness: 0.48, metalness: 0.48 });
+    const visor = new THREE.MeshStandardMaterial({ color: 0x101b27, roughness: 0.22, metalness: 0.35 });
+    const glow = new THREE.MeshStandardMaterial({
+      color: 0x9efff0,
+      emissive: 0x20d7c6,
+      emissiveIntensity: 2.2,
+      roughness: 0.2
+    });
 
     function part(geometry, material, px, py, pz) {
       const mesh = new THREE.Mesh(geometry, material);
@@ -185,16 +211,34 @@
       return mesh;
     }
 
-    part(new THREE.CylinderGeometry(0.32, 0.42, 0.92, 8), armor, 0, 1.02, 0);
-    part(new THREE.SphereGeometry(0.31, 10, 8), armor, 0, 1.74, 0);
-    part(new THREE.BoxGeometry(0.48, 0.16, 0.33), dark, 0, 0.43, 0);
-    part(new THREE.BoxGeometry(0.09, 0.095, 0.05), eye, -0.11, 1.76, -0.275);
-    part(new THREE.BoxGeometry(0.09, 0.095, 0.05), eye, 0.11, 1.76, -0.275);
-    part(new THREE.BoxGeometry(0.12, 0.6, 0.14), dark, -0.48, 1.04, 0);
-    part(new THREE.BoxGeometry(0.12, 0.6, 0.14), dark, 0.48, 1.04, 0);
+    part(new THREE.BoxGeometry(0.48, 0.24, 0.38), dark, 0, 0.62, 0);
+    part(new THREE.CylinderGeometry(0.14, 0.17, 0.48, 8), armor, -0.16, 0.29, 0);
+    part(new THREE.CylinderGeometry(0.14, 0.17, 0.48, 8), armor, 0.16, 0.29, 0);
+    part(new THREE.BoxGeometry(0.27, 0.13, 0.4), dark, -0.16, 0.08, 0.08);
+    part(new THREE.BoxGeometry(0.27, 0.13, 0.4), dark, 0.16, 0.08, 0.08);
+
+    part(new THREE.CylinderGeometry(0.3, 0.39, 0.78, 8), armor, 0, 1.18, 0);
+    part(new THREE.BoxGeometry(0.55, 0.42, 0.13), accent, 0, 1.19, 0.25);
+    part(new THREE.BoxGeometry(0.38, 0.28, 0.07), dark, 0, 1.18, 0.34);
+    part(new THREE.SphereGeometry(0.075, 8, 6), glow, 0, 1.18, 0.39);
+    part(new THREE.BoxGeometry(0.34, 0.48, 0.24), dark, 0, 1.2, -0.3);
+    part(new THREE.CylinderGeometry(0.23, 0.27, 0.14, 8), accent, 0, 1.64, 0);
+
+    for (const side of [-1, 1]) {
+      part(new THREE.SphereGeometry(0.2, 8, 6), accent, side * 0.45, 1.43, 0);
+      part(new THREE.CylinderGeometry(0.12, 0.15, 0.46, 8), armor, side * 0.49, 1.1, 0);
+      part(new THREE.CylinderGeometry(0.11, 0.14, 0.38, 8), dark, side * 0.51, 0.7, 0.02);
+      part(new THREE.SphereGeometry(0.12, 8, 6), accent, side * 0.51, 0.46, 0.05);
+    }
+
+    part(new THREE.SphereGeometry(0.31, 10, 8), armor, 0, 1.91, 0);
+    part(new THREE.BoxGeometry(0.48, 0.18, 0.07), visor, 0, 1.92, 0.27);
+    part(new THREE.SphereGeometry(0.055, 8, 6), glow, -0.12, 1.93, 0.32);
+    part(new THREE.SphereGeometry(0.055, 8, 6), glow, 0.12, 1.93, 0.32);
+    part(new THREE.CylinderGeometry(0.035, 0.055, 0.13, 8), accent, 0, 2.2, -0.04);
 
     const barRoot = new THREE.Group();
-    barRoot.position.set(0, 2.18, 0);
+    barRoot.position.set(0, 2.48, 0);
     const barBack = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.08), new THREE.MeshBasicMaterial({ color: 0x1a2328, side: THREE.DoubleSide }));
     const barFill = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.045), new THREE.MeshBasicMaterial({ color: 0xff8063, side: THREE.DoubleSide }));
     barFill.position.z = 0.006;
@@ -215,11 +259,38 @@
     });
   }
 
-  function buildWorld() {
-    createArena();
-    makeBot(-8, -9, 0);
-    makeBot(5, -12, 1);
-    makeBot(8, -9, 2);
+  function buildWorld(assets) {
+    createShop(assets);
+    makeBot(-7, -7, 0);
+    makeBot(0, -8, 1);
+    makeBot(7, -7, 2);
+  }
+
+  function loadAsset(loader, name) {
+    const path = "assets/kenney_mini-shop_2.1/Models/GLB%20format/" + name + ".glb";
+    return new Promise((resolve, reject) => {
+      loader.load(path, (gltf) => resolve(gltf.scene), undefined, reject);
+    });
+  }
+
+  async function loadShop() {
+    const loader = new THREE.GLTFLoader();
+    const names = [
+      "floor", "wall", "freezers-standing", "display-bread", "display-fruit",
+      "display-cans", "display-flowers", "shelf-boxes", "shelf-end", "display-small",
+      "bottle-return", "cash-register", "character-employee", "shopping-cart"
+    ];
+    try {
+      const models = await Promise.all(names.map((name) => loadAsset(loader, name)));
+      const assets = Object.fromEntries(names.map((name, index) => [name, models[index]]));
+      buildWorld(assets);
+      loading.hidden = true;
+      startScreen.hidden = false;
+      animate();
+    } catch (error) {
+      console.error("無法載入 Kenney Mini Shop 模型。", error);
+      window.showLoadError("商店模型載入失敗。請透過本機網頁伺服器開啟遊戲，並確認 assets/kenney_mini-shop_2.1 資料夾存在。");
+    }
   }
 
   function showToast(message) {
@@ -261,13 +332,13 @@
     playerHealth = 100;
     yaw = 0;
     pitch = 0;
-    camera.position.set(0, 1.65, 15);
+    camera.position.set(0, 1.65, 9.5);
     camera.rotation.set(0, 0, 0);
     bots.forEach((bot, index) => {
       bot.health = 100;
       bot.alive = true;
       bot.group.visible = true;
-      bot.group.position.set([-8, 5, 8][index], 0, [-9, -12, -9][index]);
+      bot.group.position.set([-7, 0, 7][index], 0, [-7, -8, -7][index]);
       bot.attackCooldown = 0.8 + index * 0.35;
       bot.barFill.scale.x = 1;
       bot.barFill.position.x = 0;
@@ -329,7 +400,7 @@
     const tryZ = pos.z + dz;
 
     function blockedAt(x, z) {
-      if (Math.abs(x) > 19.1 || Math.abs(z) > 19.1) return true;
+      if (Math.abs(x) > 10.95 || Math.abs(z) > 10.95) return true;
       return coverAreas.some((area) => Math.abs(x - area.x) < area.halfWidth + radius && Math.abs(z - area.z) < area.halfDepth + radius);
     }
 
@@ -451,7 +522,7 @@
 
   function isBlockedAt(x, z) {
     const radius = 0.36;
-    if (Math.abs(x) > 19.1 || Math.abs(z) > 19.1) return true;
+    if (Math.abs(x) > 10.95 || Math.abs(z) > 10.95) return true;
     return coverAreas.some((area) => Math.abs(x - area.x) < area.halfWidth + radius && Math.abs(z - area.z) < area.halfDepth + radius);
   }
 
@@ -616,8 +687,5 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  buildWorld();
-  loading.hidden = true;
-  startScreen.hidden = false;
-  animate();
+  loadShop();
 }());
