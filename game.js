@@ -157,7 +157,7 @@
     addAsset(assets, "shelf-end", 7, 0, 0, true, 1.7);
     addAsset(assets, "bottle-return", -9, 8);
     addAsset(assets, "cash-register", 8.5, 8);
-    addAsset(assets, "character-employee", 9.8, 6.8, Math.PI);
+    addAsset(assets, "character-employee", 9.8, 6.8, Math.PI, true, 0.1875);
     addAsset(assets, "shopping-cart", -6.5, 8, Math.PI / 2);
 
     const hemi = new THREE.HemisphereLight(0xa6c9d3, 0x24303a, 0.8);
@@ -178,67 +178,56 @@
     scene.add(fillLight);
   }
 
-  function makeBot(x, z, index) {
+  function createPostwarCity(asset) {
+    const city = asset;
+    city.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(city);
+    const scale = 0.008;
+    const center = bounds.getCenter(new THREE.Vector3());
+
+    city.scale.setScalar(scale);
+    city.position.set(-center.x * scale, -bounds.min.y * scale - 2, -90 - center.z * scale);
+    city.updateMatrixWorld(true);
+    city.traverse((object) => {
+      if (!object.isMesh) return;
+      object.castShadow = !isTouch;
+      object.receiveShadow = true;
+    });
+    scene.add(city);
+  }
+
+  function makeBot(enemyTemplate, x, z, index) {
     const group = new THREE.Group();
     group.position.set(x, 0, z);
     group.userData.botRoot = true;
 
-    const armor = new THREE.MeshStandardMaterial({
-      color: index % 2 ? 0x385b83 : 0x28736f,
-      roughness: 0.38,
-      metalness: 0.42
+    const model = enemyTemplate.scene.clone(true);
+    model.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(model);
+    const size = bounds.getSize(new THREE.Vector3());
+    const height = Math.max(size.y, 0.01);
+    model.scale.setScalar(0.25625 / height);
+    model.position.y = -bounds.min.y * (0.25625 / height);
+    model.traverse((object) => {
+      if (!object.isMesh) return;
+      object.castShadow = !isTouch;
+      object.receiveShadow = true;
+      object.userData.bot = group;
     });
-    const accent = new THREE.MeshStandardMaterial({
-      color: index % 2 ? 0xf0a33b : 0x42cdbd,
-      roughness: 0.34,
-      metalness: 0.28
-    });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x202c38, roughness: 0.48, metalness: 0.48 });
-    const visor = new THREE.MeshStandardMaterial({ color: 0x101b27, roughness: 0.22, metalness: 0.35 });
-    const glow = new THREE.MeshStandardMaterial({
-      color: 0x9efff0,
-      emissive: 0x20d7c6,
-      emissiveIntensity: 2.2,
-      roughness: 0.2
-    });
+    group.add(model);
 
-    function part(geometry, material, px, py, pz) {
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(px, py, pz);
-      mesh.castShadow = !isTouch;
-      mesh.userData.bot = group;
-      group.add(mesh);
-      return mesh;
+    const mixer = new THREE.AnimationMixer(model);
+    const walkClip = THREE.AnimationClip.findByName(enemyTemplate.animations, "walk");
+    const shootClip = THREE.AnimationClip.findByName(enemyTemplate.animations, "shoot");
+    const walkAction = walkClip ? mixer.clipAction(walkClip) : null;
+    const shootAction = shootClip ? mixer.clipAction(shootClip) : null;
+    if (walkAction) {
+      walkAction.setLoop(THREE.LoopRepeat, Infinity);
+      walkAction.play();
     }
-
-    part(new THREE.BoxGeometry(0.48, 0.24, 0.38), dark, 0, 0.62, 0);
-    part(new THREE.CylinderGeometry(0.14, 0.17, 0.48, 8), armor, -0.16, 0.29, 0);
-    part(new THREE.CylinderGeometry(0.14, 0.17, 0.48, 8), armor, 0.16, 0.29, 0);
-    part(new THREE.BoxGeometry(0.27, 0.13, 0.4), dark, -0.16, 0.08, 0.08);
-    part(new THREE.BoxGeometry(0.27, 0.13, 0.4), dark, 0.16, 0.08, 0.08);
-
-    part(new THREE.CylinderGeometry(0.3, 0.39, 0.78, 8), armor, 0, 1.18, 0);
-    part(new THREE.BoxGeometry(0.55, 0.42, 0.13), accent, 0, 1.19, 0.25);
-    part(new THREE.BoxGeometry(0.38, 0.28, 0.07), dark, 0, 1.18, 0.34);
-    part(new THREE.SphereGeometry(0.075, 8, 6), glow, 0, 1.18, 0.39);
-    part(new THREE.BoxGeometry(0.34, 0.48, 0.24), dark, 0, 1.2, -0.3);
-    part(new THREE.CylinderGeometry(0.23, 0.27, 0.14, 8), accent, 0, 1.64, 0);
-
-    for (const side of [-1, 1]) {
-      part(new THREE.SphereGeometry(0.2, 8, 6), accent, side * 0.45, 1.43, 0);
-      part(new THREE.CylinderGeometry(0.12, 0.15, 0.46, 8), armor, side * 0.49, 1.1, 0);
-      part(new THREE.CylinderGeometry(0.11, 0.14, 0.38, 8), dark, side * 0.51, 0.7, 0.02);
-      part(new THREE.SphereGeometry(0.12, 8, 6), accent, side * 0.51, 0.46, 0.05);
-    }
-
-    part(new THREE.SphereGeometry(0.31, 10, 8), armor, 0, 1.91, 0);
-    part(new THREE.BoxGeometry(0.48, 0.18, 0.07), visor, 0, 1.92, 0.27);
-    part(new THREE.SphereGeometry(0.055, 8, 6), glow, -0.12, 1.93, 0.32);
-    part(new THREE.SphereGeometry(0.055, 8, 6), glow, 0.12, 1.93, 0.32);
-    part(new THREE.CylinderGeometry(0.035, 0.055, 0.13, 8), accent, 0, 2.2, -0.04);
 
     const barRoot = new THREE.Group();
-    barRoot.position.set(0, 2.48, 0);
+    barRoot.position.set(0, 0.29125, 0);
     const barBack = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.08), new THREE.MeshBasicMaterial({ color: 0x1a2328, side: THREE.DoubleSide }));
     const barFill = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.045), new THREE.MeshBasicMaterial({ color: 0xff8063, side: THREE.DoubleSide }));
     barFill.position.z = 0.006;
@@ -248,6 +237,10 @@
     scene.add(group);
     bots.push({
       group,
+      mixer,
+      walkAction,
+      shootAction,
+      shootTimer: 0,
       barRoot,
       barFill,
       health: 100,
@@ -261,9 +254,10 @@
 
   function buildWorld(assets) {
     createShop(assets);
-    makeBot(-7, -7, 0);
-    makeBot(0, -8, 1);
-    makeBot(7, -7, 2);
+    createPostwarCity(assets.postwarCity);
+    makeBot(assets.enemy, -7, -7, 0);
+    makeBot(assets.enemy, 0, -8, 1);
+    makeBot(assets.enemy, 7, -7, 2);
   }
 
   function loadAsset(loader, name) {
@@ -281,8 +275,14 @@
       "bottle-return", "cash-register", "character-employee", "shopping-cart"
     ];
     try {
-      const models = await Promise.all(names.map((name) => loadAsset(loader, name)));
-      const assets = Object.fromEntries(names.map((name, index) => [name, models[index]]));
+      const [shopModels, enemyGltf, postwarCity] = await Promise.all([
+        Promise.all(names.map((name) => loadAsset(loader, name))),
+        new Promise((resolve, reject) => loader.load("assets/enemy.glb", resolve, undefined, reject)),
+        new Promise((resolve, reject) => loader.load("assets/postwar_city_-_exterior_scene.glb", resolve, undefined, reject))
+      ]);
+      const assets = Object.fromEntries(names.map((name, index) => [name, shopModels[index]]));
+      assets.enemy = enemyGltf;
+      assets.postwarCity = postwarCity.scene;
       buildWorld(assets);
       loading.hidden = true;
       startScreen.hidden = false;
@@ -421,6 +421,14 @@
     const playerPosition = camera.position.clone();
     for (const bot of bots) {
       if (!bot.alive) continue;
+      if (bot.mixer) bot.mixer.update(delta);
+      if (bot.shootAction && bot.shootTimer > 0) {
+        bot.shootTimer -= delta;
+        if (bot.shootTimer <= 0 && bot.walkAction) {
+          bot.shootAction.fadeOut(0.2);
+          bot.walkAction.reset().fadeIn(0.2).play();
+        }
+      }
       const botPosition = bot.group.position;
       const dx = playerPosition.x - botPosition.x;
       const dz = playerPosition.z - botPosition.z;
@@ -448,6 +456,12 @@
       bot.attackCooldown -= delta;
       if (distance < 15 && bot.attackCooldown <= 0 && canSeePlayer(bot, direction, distance)) {
         bot.attackCooldown = 1.25 + Math.random() * 0.7;
+        if (bot.shootAction && bot.walkAction) {
+          bot.walkAction.fadeOut(0.12);
+          bot.shootAction.reset().setLoop(THREE.LoopOnce, 1).fadeIn(0.12).play();
+          bot.shootAction.clampWhenFinished = true;
+          bot.shootTimer = 0.8;
+        }
         damagePlayer(8);
         addTracer(botPosition.clone().add(new THREE.Vector3(0, 1.35, 0)), camera.position.clone(), 0xff876a);
       }
